@@ -45,7 +45,7 @@ export function useZKillboard() {
 
       queue.delete(characterId);
 
-      fetch(`https://zkillboard.com/api/stats/characterID/${characterId}/kills`)
+      fetch(`https://zkillboard.com/api/stats/characterID/${characterId}/kills/`)
         .then((response) => {
           if (!response.ok) {
             throw response;
