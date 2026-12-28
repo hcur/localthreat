@@ -1,6 +1,7 @@
 import {
   useEffect,
   useMemo,
+  useState,
   type HTMLAttributes,
   type MouseEvent,
   type ReactNode,
@@ -117,9 +118,13 @@ type Row = {
   faction?: null | { id: number; name?: string };
   alliance?: null | { id: number; name?: string };
   ships?: null | { id: number; name: string }[];
+  smallGangShips?: null | { id: number; name: string }[];
   dangerRatio?: number | null;
   pointsPerKill?: number | null;
   gangRatio?: number | null;
+  avgGangSize?: number | null;
+  soloKills?: number | null;
+  gangKills?: number | null;
   killCount?: number | null;
   lossCount?: number | null;
 };
@@ -132,6 +137,7 @@ const comparers = {
   dangerRatio: compareNumber,
   pointsPerKill: compareNumber,
   gangRatio: compareNumber,
+  avgGangSize: compareNumber,
   killCount: compareNumber,
   lossCount: compareNumber,
 };
@@ -143,6 +149,7 @@ function sorted<T>(array: T[], compare: (a: T, b: T) => number) {
 
 export function Report({ params }: { params: { reportId: string } }) {
   const { data, error, execute } = useAsync<Report>();
+  const [smallGangOnly, setSmallGangOnly] = useState(false);
 
   useEffect(() => {
     execute(() => request("GET", `/v1/reports/${params.reportId}`));
@@ -316,6 +323,29 @@ export function Report({ params }: { params: { reportId: string } }) {
           ))}
         </Summary>
 
+        <div className="col-span-3 flex justify-end">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={smallGangOnly}
+            onClick={() => setSmallGangOnly((enabled) => !enabled)}
+            className="flex items-center gap-2 rounded-full bg-foreground/5 px-3 py-1.5 text-sm text-foreground/70 transition-colors hover:bg-foreground/10"
+          >
+            <span
+              className={`h-4 w-7 rounded-full p-0.5 transition-colors ${
+                smallGangOnly ? "bg-accent" : "bg-foreground/20"
+              }`}
+            >
+              <span
+                className={`block h-3 w-3 rounded-full bg-background transition-transform ${
+                  smallGangOnly ? "translate-x-3" : "translate-x-0"
+                }`}
+              />
+            </span>
+            Small gang (10 or fewer)
+          </button>
+        </div>
+
         <table className="w-full col-span-3 table-fixed">
           <thead className="sticky z-20 top-14">
             <tr>
@@ -352,11 +382,11 @@ export function Report({ params }: { params: { reportId: string } }) {
                 Risk
               </Header>
               <Header
-                title="Gang Participation Ratio"
-                sorting={[sorting, "gangRatio"]}
+                title="Average attackers per killmail"
+                sorting={[sorting, "avgGangSize"]}
                 className="w-24"
               >
-                Group
+                Avg.
               </Header>
               <Header
                 title="Points per kill. Average of difficulty/value of their kills."
@@ -394,8 +424,11 @@ export function Report({ params }: { params: { reportId: string } }) {
                 <Cell>
                   <div className="overflow-x-scroll scrollbar-none">
                     <div className="flex gap-1.5">
-                      {row.ships?.length
-                        ? row.ships.map((ship) => (
+                      {(smallGangOnly ? row.smallGangShips : row.ships)?.length
+                        ? (smallGangOnly
+                            ? row.smallGangShips
+                            : row.ships
+                          )?.map((ship) => (
                             <Entity
                               key={ship.id}
                               ship={ship}
@@ -404,7 +437,13 @@ export function Report({ params }: { params: { reportId: string } }) {
                               collapsed
                             />
                           ))
-                        : row.ships === undefined
+                        : smallGangOnly
+                          ? row.smallGangShips === undefined
+                            ? "⋯"
+                            : row.smallGangShips === null
+                              ? "⋯"
+                              : "-"
+                          : row.ships === undefined
                           ? "⋯"
                           : "-"}
                     </div>
@@ -414,7 +453,15 @@ export function Report({ params }: { params: { reportId: string } }) {
                   <Stat value={row.dangerRatio} style="percent" />
                 </Cell>
                 <Cell className="text-center">
-                  <Stat value={row.gangRatio} style="percent" />
+                  <Stat
+                    value={row.avgGangSize}
+                    tooltip={
+                      row.soloKills !== undefined &&
+                      row.gangKills !== undefined
+                        ? `Solo: ${row.soloKills ?? "—"} kills · Group: ${row.gangKills ?? "—"} kills`
+                        : "Group / solo kill breakdown unavailable"
+                    }
+                  />
                 </Cell>
                 <Cell className="text-center">
                   <Stat value={row.pointsPerKill} />

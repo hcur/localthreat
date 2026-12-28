@@ -9,7 +9,7 @@ export function Blank() {
   const { status, error, execute } = useAsync<Report>();
 
   usePaste(async (text) => {
-    execute(() => request<Report>("POST", "/v1/reports", text)).then(
+    execute(() => request("POST", "/v1/reports", text)).then(
       (report) => {
         navigate(`${report.id}`);
       },

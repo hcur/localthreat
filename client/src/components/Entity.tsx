@@ -17,7 +17,7 @@ const getUrl = (type: string, id: number, characterId?: number) => {
     case "alliance":
       return `${baseUrl}/alliance/${id}/`;
     case "ship":
-      return `${baseUrl}/character/${characterId}/shipTypeID/${id}/`;
+      return `${baseUrl}/character/${characterId}/shipTypeID/${id}/losses/`;
     default:
       throw new Error("Unknown entity type");
   }
