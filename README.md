@@ -38,6 +38,61 @@ You can access the application at http://localthreat.local.crz.li, and the API a
 
 If you don't have port 80 available, or rather not use a proxy, use `compose.override.yml.example`.
 
+## Desktop app
+
+Run the app as an Electron desktop window with:
+
+```shell
+nix run .#
+```
+
+The desktop app starts its local web server and API automatically. Persistent reports are stored in `LOCALTHREAT_STORAGE`, or under `$XDG_DATA_HOME/localthreat` (defaulting to `~/.local/share/localthreat`).
+
+To keep running it as a web server instead:
+
+```shell
+nix run .#app
+```
+
+## NixOS configuration
+
+The repository includes a standalone `default.nix` that can be copied directly into your dotfiles. It downloads and builds the package from a pinned GitHub revision:
+
+```nix
+environment.systemPackages = [
+  (pkgs.callPackage ./packages/localthreat/default.nix {})
+];
+```
+
+Only [default.nix](/home/hc/Code/localthreat/default.nix) needs to be copied. By default it downloads `hcur/localthreat` from `main`.
+
+To select another fork or branch:
+
+```nix
+pkgs.callPackage ./packages/localthreat/default.nix {
+  owner = "YOUR-GITHUB-USER";
+  repo = "localthreat";
+  ref = "main";
+}
+```
+
+For a reproducible pinned commit:
+
+```nix
+pkgs.callPackage ./packages/localthreat/default.nix {
+  owner = "YOUR-GITHUB-USER";
+  repo = "localthreat";
+  rev = "YOUR-COMMIT";
+  sha256 = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+}
+```
+
+Obtain the hash with:
+
+```shell
+nix-prefetch-github YOUR-GITHUB-USER localthreat --rev YOUR-COMMIT
+```
+
 ## Legal
 
 [The MIT License](LICENSE) © 2017 Arthur Corenzan.
