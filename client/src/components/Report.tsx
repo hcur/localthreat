@@ -1,3 +1,5 @@
+import { recentDays } from "~/lib/smallGang";
+import { gangPenaltyPercent } from "~/lib/risk";
 import {
   useEffect,
   useMemo,
@@ -118,8 +120,12 @@ type Row = {
   faction?: null | { id: number; name?: string };
   alliance?: null | { id: number; name?: string };
   ships?: null | { id: number; name: string }[];
-  smallGangShips?: null | { id: number; name: string }[];
+  smallGang?: null | Pick<Row, "ships" | "avgGangSize" | "soloKills" | "gangKills">;
+  historyFailed?: boolean;
+  overallAverage?: number | null;
   dangerRatio?: number | null;
+  baseDanger?: number | null;
+  allianceOnly?: boolean;
   pointsPerKill?: number | null;
   gangRatio?: number | null;
   avgGangSize?: number | null;
@@ -168,64 +174,76 @@ export function Report({ params }: { params: { reportId: string } }) {
   const affiliations = useAffiliations();
   const zkillboard = useZKillboard();
 
-  const table = useMemo(
+  const rows = useMemo(
     () =>
-      sorted(
-        (data?.content ?? []).map((name) => {
-          const characterId = ids.query("character", name);
+      (data?.content ?? []).map((name) => {
+        const characterId = ids.query("character", name);
 
-          const corporationId = characterId
-            ? affiliations.query("corporation", characterId)
-            : undefined;
+        const corporationId = characterId
+          ? affiliations.query("corporation", characterId)
+          : undefined;
 
-          const corporation = corporationId
-            ? {
-                id: corporationId,
-                name: names.query("corporation", corporationId),
-              }
-            : undefined;
+        const corporation = corporationId
+          ? {
+              id: corporationId,
+              name: names.query("corporation", corporationId),
+            }
+          : undefined;
 
-          const factionId = characterId
-            ? affiliations.query("faction", characterId)
-            : undefined;
+        const factionId = characterId
+          ? affiliations.query("faction", characterId)
+          : undefined;
 
-          const faction = factionId
-            ? {
-                id: factionId,
-                name: names.query("faction", factionId),
-              }
-            : factionId;
+        const faction = factionId
+          ? {
+              id: factionId,
+              name: names.query("faction", factionId),
+            }
+          : factionId;
 
-          const allianceId = characterId
-            ? affiliations.query("alliance", characterId)
-            : undefined;
+        const allianceId = characterId
+          ? affiliations.query("alliance", characterId)
+          : undefined;
 
-          const alliance = allianceId
-            ? {
-                id: allianceId,
-                name: names.query("alliance", allianceId),
-              }
-            : allianceId;
+        const alliance = allianceId
+          ? {
+              id: allianceId,
+              name: names.query("alliance", allianceId),
+            }
+          : allianceId;
 
-          const killboard =
-            typeof characterId === "number"
-              ? zkillboard.query(characterId)
-              : {};
+        const killboard =
+          typeof characterId === "number"
+            ? zkillboard.query(characterId)
+            : {};
 
-          return {
-            character: {
-              name,
-              id: characterId,
-            },
-            corporation,
-            faction,
-            alliance,
-            ...killboard,
-          } as Row;
-        }),
-        sorting.sorter,
-      ),
-    [data?.content, ids, affiliations, names, zkillboard, sorting.sorter],
+        return {
+          character: {
+            name,
+            id: characterId,
+          },
+          corporation,
+          faction,
+          alliance,
+          ...killboard,
+        } as Row;
+      }),
+    [data?.content, ids, affiliations, names, zkillboard],
+  );
+
+  const table = useMemo(
+    () => sorted(
+      rows.flatMap((row) => {
+        if (smallGangOnly && !row.smallGang) return [];
+        return [{
+          ...row,
+          overallAverage: row.avgGangSize,
+          ...(smallGangOnly ? row.smallGang : {}),
+        }];
+      }),
+      sorting.sorter,
+    ),
+    [rows, smallGangOnly, sorting.sorter],
   );
 
   const { factions, corporations, alliances } = useMemo(() => {
@@ -342,9 +360,17 @@ export function Report({ params }: { params: { reportId: string } }) {
                 }`}
               />
             </span>
-            Small gang (10 or fewer)
+            Small gang (1–9 players, {recentDays} days)
           </button>
         </div>
+        {smallGangOnly && (
+          <p role="status" className="col-span-3 text-sm text-foreground/70">
+            {table.length} of {rows.length} pilots match the latest available killmails.
+            {" "}Ships and Avg. use qualifying kills only. Risk, P/K, K and L remain overall.
+            {rows.some(row => row.smallGang === undefined && !row.historyFailed) && " Some pilots are still unverified."}
+            {rows.some(row => row.historyFailed) && " Some kill histories were unavailable."}
+          </p>
+        )}
 
         <table className="w-full col-span-3 table-fixed">
           <thead className="sticky z-20 top-14">
@@ -373,16 +399,16 @@ export function Report({ params }: { params: { reportId: string } }) {
               >
                 Alliance
               </Header>
-              <Header className="text-left">Ships</Header>
+              <Header className="text-left">{smallGangOnly ? "Top small-gang ships" : "Ships"}</Header>
               <Header
-                title="zKillboard Danger Ratio"
+                title="Overall zKillboard risk reduced by 10% at 10 average attackers, rising to 70% at 40. Risk is 0% for 1–79 verified kills exclusively against alliance members."
                 sorting={[sorting, "dangerRatio"]}
                 className="w-24"
               >
                 Risk
               </Header>
               <Header
-                title="Average attackers per killmail"
+                title={smallGangOnly ? "Average players on qualifying kills, including solo kills" : "Average attackers per killmail"}
                 sorting={[sorting, "avgGangSize"]}
                 className="w-24"
               >
@@ -424,33 +450,35 @@ export function Report({ params }: { params: { reportId: string } }) {
                 <Cell>
                   <div className="overflow-x-scroll scrollbar-none">
                     <div className="flex gap-1.5">
-                      {(smallGangOnly ? row.smallGangShips : row.ships)?.length
-                        ? (smallGangOnly
-                            ? row.smallGangShips
-                            : row.ships
-                          )?.map((ship) => (
+                      {row.ships?.length
+                        ? row.ships.map((ship) => (
                             <Entity
                               key={ship.id}
                               ship={ship}
+                              showKills={smallGangOnly}
                               character={row.character}
                               className="min-w-max"
                               collapsed
                             />
                           ))
-                        : smallGangOnly
-                          ? row.smallGangShips === undefined
-                            ? "⋯"
-                            : row.smallGangShips === null
-                              ? "⋯"
-                              : "-"
-                          : row.ships === undefined
+                        : row.ships === undefined
                           ? "⋯"
                           : "-"}
                     </div>
                   </div>
                 </Cell>
                 <Cell className="text-center">
-                  <Stat value={row.dangerRatio} style="percent" />
+                  <Stat
+                    value={row.dangerRatio}
+                    style="percent"
+                    tooltip={
+                      row.allianceOnly
+                        ? "All verified kills were against alliance members"
+                        : row.baseDanger != null && gangPenaltyPercent(row.overallAverage) > 0
+                          ? `zKillboard risk: ${row.baseDanger}% reduced by ${Number(gangPenaltyPercent(row.overallAverage).toFixed(1))}% for ${row.overallAverage} overall average attackers`
+                          : undefined
+                    }
+                  />
                 </Cell>
                 <Cell className="text-center">
                   <Stat

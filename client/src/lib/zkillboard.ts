@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useReducer } from "react";
+import { summarizeSmallGang, type Killmail } from "~/lib/smallGang";
+import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
+import { calculateRisk, hasOnlyAllianceKills } from "~/lib/risk";
 
-const queue = new Set<number>();
 const delay = 100;
 
 type State = {
@@ -8,13 +9,16 @@ type State = {
     killCount: number | null;
     lossCount: number | null;
     dangerRatio: number | null;
+    baseDanger: number | null;
+    allianceOnly: boolean;
     gangRatio: number | null;
     avgGangSize: number | null;
     soloKills: number | null;
     gangKills: number | null;
     pointsPerKill: number | null;
     ships: Array<{ id: number; name: string }> | null;
-    smallGangShips: Array<{ id: number; name: string }> | null;
+    smallGang?: Awaited<ReturnType<typeof fetchCharacterShips>>["smallGang"];
+    historyFailed?: boolean;
   };
 };
 
@@ -29,16 +33,6 @@ type Data = {
   topLists?: Array<{
     type: string;
     values: Array<{ id: number; name: string }>;
-  }>;
-};
-
-type Killmail = {
-  victim: {
-    ship_type_id: number;
-  };
-  attackers: Array<{
-    character_id?: number;
-    ship_type_id?: number;
   }>;
 };
 
@@ -77,7 +71,7 @@ async function fetchCharacterShips(characterId: number) {
 
   const killmails = (await response.json()) as Killmail[];
   const allCounts = new Map<number, number>();
-  const smallGangCounts = new Map<number, number>();
+  const summary = summarizeSmallGang(characterId, killmails);
 
   for (const killmail of killmails) {
     const attacker = killmail.attackers.find(
@@ -92,34 +86,26 @@ async function fetchCharacterShips(characterId: number) {
       attacker.ship_type_id,
       (allCounts.get(attacker.ship_type_id) ?? 0) + 1,
     );
-
-    if (killmail.attackers.length <= 10) {
-      smallGangCounts.set(
-        attacker.ship_type_id,
-        (smallGangCounts.get(attacker.ship_type_id) ?? 0) + 1,
-      );
-    }
   }
 
-  const resolveShips = (counts: Map<number, number>) =>
-    Promise.all(
-      Array.from(counts.entries())
+  const ships = await Promise.all(
+    [...allCounts.entries()]
       .sort(([, left], [, right]) => right - left)
-      .map(async ([id]) => ({
-        id,
-        name: await getShipName(id),
-      })),
-    );
-
-  const [ships, smallGangShips] = await Promise.all([
-    resolveShips(allCounts),
-    resolveShips(smallGangCounts),
-  ]);
-
-  return { ships, smallGangShips };
+      .map(async ([id]) => ({ id, name: await getShipName(id) })),
+  );
+  const smallGang = summary && {
+    ...summary,
+    ships: await Promise.all(summary.ships.map(async ({ id, count, last }) => ({
+      id,
+      name: `${await getShipName(id)} · ${count} kill${count === 1 ? "" : "s"} · Last used ${new Date(last).toLocaleDateString()}`,
+    }))),
+  };
+  return { ships, smallGang, killmails };
 }
 
 export function useZKillboard() {
+  const { current: queue } = useRef(new Set<number>());
+  const { current: pending } = useRef(new Set<number>());
   const [state, update] = useReducer(
     (state: State, patch: State) => ({
       ...state,
@@ -137,6 +123,7 @@ export function useZKillboard() {
       }
 
       queue.delete(characterId);
+      pending.add(characterId);
 
       fetch(`https://zkillboard.com/api/stats/characterID/${characterId}/kills/`)
         .then((response) => {
@@ -150,10 +137,9 @@ export function useZKillboard() {
             [characterId]: {
               killCount: data.shipsDestroyed ?? null,
               lossCount: data.shipsLost ?? null,
-              dangerRatio:
-                typeof data.dangerRatio === "number"
-                  ? data.dangerRatio / 100
-                  : null,
+              baseDanger: data.dangerRatio ?? null,
+              allianceOnly: false,
+              dangerRatio: calculateRisk(data.dangerRatio, data.avgGangSize),
               gangRatio:
                 typeof data.gangRatio === "number"
                   ? data.gangRatio / 100
@@ -180,29 +166,33 @@ export function useZKillboard() {
                     id,
                     name,
                   })) ?? null,
-              smallGangShips: null,
             },
           };
 
           update(patch);
 
           fetchCharacterShips(characterId)
-            .then(({ ships, smallGangShips }) => {
+            .then(({ ships, smallGang, killmails }) => {
+              const allianceOnly = hasOnlyAllianceKills(characterId, data.shipsDestroyed, killmails);
               update({
                 [characterId]: {
                   ...patch[characterId],
+                  allianceOnly,
+                  dangerRatio: allianceOnly ? 0 : patch[characterId].dangerRatio,
                   ships: ships.length
                     ? ships
                     : patch[characterId].ships,
-                  smallGangShips,
+                  smallGang,
                 },
               });
             })
             .catch((error) => {
+              update({ [characterId]: { ...patch[characterId], historyFailed: true } });
               console.error(error);
             });
         })
         .catch((error) => {
+          pending.delete(characterId);
           console.error(error);
         });
     }, delay);
@@ -210,16 +200,16 @@ export function useZKillboard() {
     return () => {
       clearInterval(intervalId);
     };
-  }, []);
+  }, [queue, pending]);
 
   const query = useCallback(
     (id: number) => {
       if (id in state) {
         return state[id];
       }
-      queue.add(id);
+      if (!pending.has(id)) queue.add(id);
     },
-    [state],
+    [state, queue, pending],
   );
 
   return useMemo(() => ({ state, query }), [state, query]);

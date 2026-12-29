@@ -70,7 +70,7 @@ let
             if (req.url?.startsWith("/v1/")) {
               const proxy = proxyRequest({
                 hostname: "127.0.0.1",
-                port: 3000,
+                port: 38451,
                 path: req.url,
                 method: req.method,
                 headers: req.headers,
@@ -149,6 +149,7 @@ let
 
           app.commandLine.appendSwitch("no-sandbox");
           app.commandLine.appendSwitch("disable-features", "WaylandWpColorManagerV1");
+          app.disableHardwareAcceleration();
 
           function availablePort() {
             return new Promise((resolve, reject) => {
