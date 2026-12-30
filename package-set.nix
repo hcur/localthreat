@@ -127,6 +127,7 @@ let
         exec node ${server}
       '';
   };
+  website = app;
 
   iconPng = pkgs.runCommand "localthreat-icon.png" {
     nativeBuildInputs = [ pkgs.imagemagick ];
@@ -143,11 +144,12 @@ let
         mkdir -p "$storage_dir"
         export LOCALTHREAT_STORAGE="$storage_dir"
         exec electron ${pkgs.writeText "localthreat-electron.cjs" ''
-          const { app, BrowserWindow } = require("electron");
+          const { app, BrowserWindow, shell } = require("electron");
           const net = require("node:net");
           const { spawn } = require("node:child_process");
 
           app.commandLine.appendSwitch("no-sandbox");
+          app.commandLine.appendSwitch("disable-dev-shm-usage");
           app.commandLine.appendSwitch("disable-features", "WaylandWpColorManagerV1");
 
           function availablePort() {
@@ -200,6 +202,22 @@ let
               },
             });
 
+            const appOrigin = new URL(url).origin;
+            window.webContents.setWindowOpenHandler(({ url: target }) => {
+              shell.openExternal(target).catch((error) => {
+                console.error("Failed to open external URL:", error);
+              });
+              return { action: "deny" };
+            });
+            window.webContents.on("will-navigate", (event, target) => {
+              if (new URL(target).origin !== appOrigin) {
+                event.preventDefault();
+                shell.openExternal(target).catch((error) => {
+                  console.error("Failed to open external URL:", error);
+                });
+              }
+            });
+
             window.loadURL(url);
             window.on("closed", () => server.kill("SIGTERM"));
           });
@@ -233,6 +251,6 @@ let
   };
 in
 {
-  inherit client api app desktop;
-  default = desktop;
+  inherit client api app website desktop;
+  default = website;
 }

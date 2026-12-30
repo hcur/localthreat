@@ -15,19 +15,23 @@
           packageSet = pkgs.callPackage ./package-set.nix { src = ./.; };
         in
         {
-          inherit (packageSet) client api app desktop;
-          default = packageSet.desktop;
+          inherit (packageSet) client api app website desktop;
+          default = packageSet.website;
         }
       );
 
       apps = forAllSystems (system: {
         default = {
           type = "app";
-          program = "${self.packages.${system}.desktop}/bin/localthreat";
+          program = "${self.packages.${system}.website}/bin/localthreat";
+        };
+        website = {
+          type = "app";
+          program = "${self.packages.${system}.website}/bin/localthreat";
         };
         app = {
           type = "app";
-          program = "${self.packages.${system}.app}/bin/localthreat";
+          program = "${self.packages.${system}.website}/bin/localthreat";
         };
         desktop = {
           type = "app";
