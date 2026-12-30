@@ -6,7 +6,7 @@ import { useTruncated } from "~/lib/truncated";
 const baseUrl = "https://zkillboard.com";
 const baseImageSrc = "https://images.evetech.net";
 
-const getUrl = (type: string, id: number, characterId?: number) => {
+const getUrl = (type: string, id: number, characterId?: number, showKills = false) => {
   switch (type) {
     case "character":
       return `${baseUrl}/character/${id}/`;
@@ -17,7 +17,7 @@ const getUrl = (type: string, id: number, characterId?: number) => {
     case "alliance":
       return `${baseUrl}/alliance/${id}/`;
     case "ship":
-      return `${baseUrl}/character/${characterId}/shipTypeID/${id}/losses/`;
+      return `${baseUrl}/character/${characterId}/shipTypeID/${id}/${showKills ? "kills" : "losses"}/`;
     default:
       throw new Error("Unknown entity type");
   }
@@ -83,6 +83,7 @@ export function Entity({
   corporation?: Entity;
   alliance?: null | Entity;
   ship?: Entity;
+  showKills?: boolean;
   collapsed?: boolean;
   className?: string;
 }) {
@@ -117,7 +118,7 @@ export function Entity({
     <a
       href={
         entity.id
-          ? getUrl(entity.type, entity.id, props.character?.id)
+          ? getUrl(entity.type, entity.id, props.character?.id, props.showKills)
           : undefined
       }
       className={twMerge("flex gap-1.5 items-center", className)}
