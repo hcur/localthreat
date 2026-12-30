@@ -149,7 +149,6 @@ let
 
           app.commandLine.appendSwitch("no-sandbox");
           app.commandLine.appendSwitch("disable-features", "WaylandWpColorManagerV1");
-          app.disableHardwareAcceleration();
 
           function availablePort() {
             return new Promise((resolve, reject) => {
